@@ -839,7 +839,7 @@ function OnHeardNoise()
 
 	if (m_Pawn.IsCompliant() || m_Pawn.IsArrested())
 	{
-		if (HeardActor.IsA('Ammunition') && (VSize(HeardActor.Location - m_Pawn.Location) < MinReactToGunshotDistance) && m_Pawn.LineOfSightTo(HeardActor))
+		if (HeardActor != None && !HeardActor.bDeleteMe && HeardActor.IsA('Ammunition') && (VSize(HeardActor.Location - m_Pawn.Location) < MinReactToGunshotDistance) && m_Pawn.LineOfSightTo(HeardActor))
 		{
 			PlayFlinch();
 		}
@@ -847,7 +847,7 @@ function OnHeardNoise()
 	else
 	{
 		// Ignore player-controlled Co-op suspects as allies
-		if ((HeardPawn != None) && !HeardPawn.IsA('NetPlayerCoopSuspects') && ISwatAI(m_Pawn).IsOtherActorAThreat(HeardPawn) && m_Pawn.LineOfSightTo(HeardPawn) &&
+		if ((HeardPawn != None) && !HeardPawn.bDeleteMe && !HeardPawn.IsA('NetPlayerCoopSuspects') && ISwatAI(m_Pawn).IsOtherActorAThreat(HeardPawn) && m_Pawn.LineOfSightTo(HeardPawn) &&
 			(DoesSoundCauseUsToKnowAboutPawn(SoundCategory) || DoWeKnowAboutPawn(HeardPawn)))
 		{
 	//		log(m_Pawn.Name $ " going to encounter enemy");
@@ -1181,8 +1181,13 @@ private function bool ShouldEncounterNewEnemy(Pawn NewEnemy)
 {
 	local float DistanceToCurrentEnemy, DistanceToNewEnemy;
 
-	if ((CurrentEnemy != None) && (NewEnemy != CurrentEnemy))
+	if (class'Pawn'.static.checkConscious(NewEnemy) && (CurrentEnemy != None) && (NewEnemy != CurrentEnemy))
 	{
+		if (!class'Pawn'.static.checkConscious(CurrentEnemy))
+		{
+			return true;
+		}
+
 		DistanceToCurrentEnemy = VSize(CurrentEnemy.Location - m_Pawn.Location);
 		DistanceToNewEnemy     = VSize(NewEnemy.Location - m_Pawn.Location);
 
@@ -1590,6 +1595,12 @@ function FindBetterEnemy()
 	local Pawn NewEnemy;
 	if (CurrentEnemy != None)
 	{
+		if (!class'Pawn'.static.checkConscious(CurrentEnemy))
+		{
+			SetCurrentEnemy(None);
+			return;
+		}
+
 		if (! m_Pawn.LineOfSightTo(CurrentEnemy))
 		{
 			NewEnemy = VisionSensor.GetVisibleConsciousPawnClosestTo(m_Pawn.Location);
@@ -1600,7 +1611,7 @@ function FindBetterEnemy()
 			}
 		}
 
-		if ((CurrentEnemy != None) && !CurrentEnemy.isConscious())
+		if ((CurrentEnemy != None) && !class'Pawn'.static.checkConscious(CurrentEnemy))
 		{
 			SetCurrentEnemy(None);
 		}

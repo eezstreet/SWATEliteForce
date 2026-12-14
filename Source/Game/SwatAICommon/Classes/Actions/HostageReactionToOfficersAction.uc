@@ -60,6 +60,9 @@ function cleanup()
 
 latent function RotateToOfficer()
 {
+	if (Officer == None || Officer.bDeleteMe)
+		return;
+
 	CurrentRotateTowardRotationGoal = new class'RotateTowardRotationGoal'(movementResource(), achievingGoal.priority, rotator(Officer.Location - m_Pawn.Location));
 	assert(CurrentRotateTowardRotationGoal != None);
 	CurrentRotateTowardRotationGoal.AddRef();
@@ -142,6 +145,9 @@ function name GetThreatAnimation()
 
 latent function PlayInitialReaction()
 {
+	if (Officer == None || Officer.bDeleteMe)
+		return;
+
 	CurrentInitialReactionGoal = new class'InitialReactionGoal'(characterResource(), Officer);
 	assert(CurrentInitialReactionGoal != None);
 	CurrentInitialReactionGoal.AddRef();
