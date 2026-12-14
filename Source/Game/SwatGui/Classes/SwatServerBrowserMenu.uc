@@ -53,6 +53,7 @@ var SwatGameSpyManager SGSM;
 var bool bUseGameSpy;
 
 var ServerQueryClient InternetPingClient; // For pinging internet games
+var SwatLANQuery LANQuery;                // For GameSpy-free UDP LAN server discovery
 
 // Contains every server currently in the listbox
 var array<GameInfo.ServerResponseLine> ServerArray;
@@ -118,20 +119,22 @@ function InternalOnActivate()
     StartButton.OnClick=InternalOnClick;
 
 	SGSM = SwatGameSpyManager(PlayerOwner().Level.GetGameSpyManager());
-	if (SGSM == None)
-	{
-		Log("Error:  no GameSpy manager found");
-		return;
-	}
 
     CreatePingClient();
 
-    if( !SGSM.bInitialised )
-    {
-        SGSM.InitGameSpyClient();
-    }
+	if (SGSM != None)
+	{
+        if( !SGSM.bInitialised )
+        {
+            SGSM.InitGameSpyClient();
+        }
 
-    SGSM.OnUpdatedServer = OnUpdatedGameSpyServer;
+        SGSM.OnUpdatedServer = OnUpdatedGameSpyServer;
+	}
+	else
+	{
+		Log("Warning: no GameSpy manager found; LAN UDP discovery will still be available");
+	}
 
     bUseGameSpy = GC.bViewingGameSpy;
 
@@ -204,6 +207,15 @@ private function CreatePingClient()
     {
         InternetPingClient = PlayerOwner().Level.Spawn( class'IpDrv.ServerQueryClient' );
     }
+
+    if( LANQuery == None )
+    {
+        LANQuery = PlayerOwner().Level.Spawn( class'SwatLANQuery' );
+        if( LANQuery != None )
+        {
+            LANQuery.OnReceivedLANServer = OnReceivedLANServer;
+        }
+    }
 }
 
 private function DestroyPingClient()
@@ -215,6 +227,12 @@ private function DestroyPingClient()
         InternetPingClient.CancelPings();
         InternetPingClient.Destroy();
         InternetPingClient = None;
+    }
+
+    if ( LANQuery != None && !LANQuery.bDeleteMe )
+    {
+        LANQuery.Destroy();
+        LANQuery = None;
     }
 }
 
@@ -270,20 +288,29 @@ private function UpdateServerList()
 
     InternetPingClient.OnReceivedPingInfo = OnReceivedPingInfoForUpdate;
 
-    // GameSpy initializes asynchronously, so don't make any calls on it until
-    // after the get the callback that initialization has succeeded.
-    if( !SGSM.bInitialised )
-        return;
-
     if (bUseGamespy)
     {
+        // GameSpy initializes asynchronously, so don't make any calls on it until
+        // after we get the callback that initialization has succeeded.
+        if( SGSM == None || !SGSM.bInitialised )
+            return;
+
         log( "...from GameSpy" );
         SGSM.UpdateServerList( GetGameSpyFilterString() );
     }
     else
     {
-        log( "...from LAN." );
-        SGSM.LANUpdateServerList();
+        log( "...from LAN (direct UDP beacon)." );
+        if( LANQuery != None )
+        {
+            LANQuery.BroadcastLANQuery();
+        }
+
+        if( SGSM != None && SGSM.bInitialised )
+        {
+            log( "...also querying LAN via GameSpy." );
+            SGSM.LANUpdateServerList();
+        }
     }
 }
 
@@ -303,6 +330,15 @@ private function RefreshServerPings()
     local int i;
 
     log( "---SwatServerBrowserMenu::RefreshServerPings()." );
+
+    if ( !bUseGameSpy )
+    {
+        if ( LANQuery != None )
+        {
+            LANQuery.BroadcastLANQuery();
+        }
+        return;
+    }
 
     MyRefreshButton.DisableComponent();
 
@@ -410,6 +446,37 @@ private function OnUpdatedGameSpyServer(GameInfo.ServerResponseLine Server)
 {
     ServerArray[ServerArray.length] = Server;
     PingServer(Server);
+}
+
+private function OnReceivedLANServer(GameInfo.ServerResponseLine Server)
+{
+    local string FullIPAddress;
+    local int i;
+
+    if ( bUseGameSpy )
+        return;
+
+    // Avoid duplicate entry if a local server responds via both LAN IP and 127.0.0.1
+    for (i = 0; i < ServerArray.length; ++i)
+    {
+        if ( ServerArray[i].Port == Server.Port
+            && ServerArray[i].ServerName == Server.ServerName
+            && ((Server.IP == "127.0.0.1" && ServerArray[i].IP != "127.0.0.1")
+                || (ServerArray[i].IP == "127.0.0.1" && Server.IP != "127.0.0.1")) )
+        {
+            return;
+        }
+    }
+
+    FullIPAddress = Server.IP $ ":" $ Server.Port;
+    if ( MyServerListBox.RowElementExists("IPAddress",, FullIPAddress) )
+    {
+        OnReceivedPingInfoForRefresh(0, PC_LANBroadcast, Server);
+        return;
+    }
+
+    ServerArray[ServerArray.length] = Server;
+    OnReceivedPingInfoForUpdate(0, PC_LANBroadcast, Server);
 }
 
 
@@ -525,10 +592,14 @@ private function OnReceivedPingInfoForUpdate(int ServerID, EPingCause PingCause,
 	// from the server to gamespy's server.
 	// But since we re-query the server, it might have changed since gamespy
 	// last queried it. So we have to do some redundant filtering here.
-	if( GC.theServerFilters.MaxPing > 0 && s.Ping > GC.theServerFilters.MaxPing )
-		return; // doesn't meet max ping filter
-	if( GC.theServerFilters.bFull && (s.MaxPlayers - s.CurrentPlayers <= 0))
-		return; // doesn't meet full server filter
+	// Only apply these filters in Internet mode (Filters are disabled in LAN mode).
+	if ( bUseGameSpy )
+	{
+		if( GC.theServerFilters.MaxPing > 0 && s.Ping > GC.theServerFilters.MaxPing )
+			return; // doesn't meet max ping filter
+		if( GC.theServerFilters.bFull && (s.MaxPlayers - s.CurrentPlayers <= 0))
+			return; // doesn't meet full server filter
+	}
 
 // dbeswick: integrated 20/6/05
 #if PREVENT_SPILLOVER_INTO_LAN

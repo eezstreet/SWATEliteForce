@@ -239,6 +239,11 @@ function PostBeginPlay()
 
     if( Level.NetMode != NM_Standalone )
 	{
+		if ( Level.NetMode == NM_ListenServer || Level.NetMode == NM_DedicatedServer )
+		{
+			Spawn(class'SwatLANBeacon');
+		}
+
 		if ( Repo.NumberOfRepoPlayerItems() > GetNumPlayers() )
 		{
 	        ReconnectionTimer = Spawn(class'Timer');
