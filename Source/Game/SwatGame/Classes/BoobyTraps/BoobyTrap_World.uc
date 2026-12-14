@@ -27,6 +27,28 @@ function ReactToUsed(Actor Other)
     Super.ReactToUsed(Other);
 }
 
+function CleanupExplodedTrap()
+{
+    if ( DoorAttachment != None )
+    {
+        if ( DoorAttachment.Base != None )
+        {
+            DoorAttachment.Base.DetachFromBone(DoorAttachment);
+        }
+        else if ( BoobyTrapDoor != None )
+        {
+            BoobyTrapDoor.DetachFromBone(DoorAttachment);
+        }
+        DoorAttachment.SetCollision(false, false, false);
+        DoorAttachment.bHidden = true;
+        DoorAttachment.SetStaticMesh(None);
+        DoorAttachment.DestroyRWO();
+        DoorAttachment = None;
+    }
+
+    Super.CleanupExplodedTrap();
+}
+
 function ReactToTriggered(Actor Other)
 {
     // Forward triggered to our doorattacmeht

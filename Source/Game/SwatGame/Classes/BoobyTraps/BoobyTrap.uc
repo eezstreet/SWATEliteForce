@@ -8,6 +8,8 @@ var() name                        AttachSocket;
 
 var protected BoobyTrapSpawner SpawnedFrom;   //the Spawner that I was spawned from
 var private Name SpawnedFromName;
+var private bool bProcessingReaction;
+var private bool bExplodedCleanedUp;
 
 replication
 {
@@ -66,10 +68,72 @@ simulated function bool IsDisableableNow()
 // end of Interface implementation
 
 
+function bool IsExplosiveTrap()
+{
+    return !IsA('BoobyTrap_Door_Alarm');
+}
+
+private function bool AnyDamageHandlerMeetsThreshold(int Damage)
+{
+    local int i;
+
+    if (DamagedHandlers.length == 0)
+    {
+        return false;
+    }
+
+    for (i = 0; i < DamagedHandlers.length; ++i)
+    {
+        if (DamagedHandlers[i] != None)
+        {
+            if (DamagedHandlers[i].AccumulateDamage)
+            {
+                if (DamagedHandlers[i].AccumulatedDamage + Damage >= DamagedHandlers[i].Minimum)
+                {
+                    return true;
+                }
+            }
+            else if (Damage >= DamagedHandlers[i].Minimum)
+            {
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
+function CleanupExplodedTrap()
+{
+    if (bExplodedCleanedUp || !IsExplosiveTrap())
+    {
+        return;
+    }
+
+    bExplodedCleanedUp = true;
+
+    if (Base != None)
+    {
+        Base.DetachFromBone(self);
+    }
+    else if (BoobyTrapDoor != None)
+    {
+        BoobyTrapDoor.DetachFromBone(self);
+    }
+
+    SetCollision(false, false, false);
+    bHidden = true;
+    SetStaticMesh(None);
+    DestroyRWO();
+}
+
 function Deactivate()
 {
     bActive = false;
-    BoobyTrapDoor.SetBoobyTrap(None);
+    if (BoobyTrapDoor != None)
+    {
+        BoobyTrapDoor.SetBoobyTrap(None);
+    }
 }
 
 function ReactToUsed(Actor Other)
@@ -83,10 +147,32 @@ function ReactToUsed(Actor Other)
 
 function ReactToDamaged(int Damage, Pawn EventInstigator, vector HitLocation, vector Momentum, class<DamageType> DamageType)
 {
-    if ( bActive )
+    local bool bTriggeredDamage;
+
+    if ( bActive && !bProcessingReaction && Damage > 0 )
     {
+        bTriggeredDamage = AnyDamageHandlerMeetsThreshold(Damage);
+
+        bProcessingReaction = true;
         Super.ReactToDamaged(Damage, EventInstigator, HitLocation, Momentum, DamageType);
-        Deactivate();
+        bProcessingReaction = false;
+
+        if ( bTriggeredDamage )
+        {
+            if ( bActive )
+            {
+                if ( BoobyTrapDoor != None )
+                {
+                    BoobyTrapDoor.BoobyTrapTriggered();
+                }
+                Deactivate();
+            }
+
+            if ( IsExplosiveTrap() )
+            {
+                CleanupExplodedTrap();
+            }
+        }
     }
 }
 
@@ -95,10 +181,18 @@ function ReactToTriggered(Actor Other)
     if ( bActive )
     {
         Super.ReactToTriggered(BoobyTrapDoor);
-        BoobyTrapDoor.BoobyTrapTriggered();
+        if ( BoobyTrapDoor != None )
+        {
+            BoobyTrapDoor.BoobyTrapTriggered();
+        }
         SwatGameInfo(Level.Game).GameEvents.BoobyTrapTriggered.Triggered(self, Other);
         dispatchMessage(new class'MessageBoobyTrapTriggered');
         Deactivate();
+
+        if ( IsExplosiveTrap() )
+        {
+            CleanupExplodedTrap();
+        }
     }
 }
 
